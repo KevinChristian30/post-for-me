@@ -18,16 +18,16 @@
    event and syncs its period without resetting counters. A cancellation closes
    only the period tied to that subscription. The Dashboard webhook continues
    to handle API-key access, lifecycle tracking, and legacy usage limits.
-   Backfill and on-demand sync still resolve the subscription by customer;
-   posting workers can also initialize a missing period from Stripe. Reconcile
-   periods after changing product metadata, or to repair a missed webhook:
-   run `bun run ops/reconcile-team-social-credit-usage-periods.ts <team_id>`
-   from `dashboard/`.
+    Posting workers can initialize a missing period from Stripe.
 3. Run Trigger's `backfill-team-credit-usage` with `{}` to preview. Use
-   `{"team_id":"…"}` for one team and `{"dry_run":false}` to write. Keep the
-   same options when resuming with the returned checkpoint. The task does not
-   write Stripe meter events. Use `accept_caption_reconstruction: true` only if
-   reconstructing X text from current captions and premium settings is acceptable.
+    `{"team_id":"…"}` to preview one team and add `"dry_run":false` to write.
+    Use the write run to reconcile a team's billing period after changing
+    product metadata or to repair a missed webhook. The task resolves the
+    subscription by customer and also backfills usage in the current period.
+    Keep the same options when resuming with the returned checkpoint. The task
+    does not write Stripe meter events. Use `accept_caption_reconstruction: true`
+    only if reconstructing X text from current captions and premium settings is
+    acceptable.
    Review unresolved entries before enabling enforcement: backfill is not a gate.
 4. Set `QUICKSTART_X_ENFORCEMENT_ENABLED=true` on Trigger and Dashboard when
    ready. Quickstart X caps use recorded successes and reservations, even if
