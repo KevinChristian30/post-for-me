@@ -58,8 +58,10 @@ successful result, and move to `released` on any failed result, including X
 timeouts. A later attempt of the same Trigger run (including an OOM retry)
 releases its old hold and checks quota again before reserving. A consumed
 allocation replays the success without publishing or metering again. A
-different run cannot replace an outstanding hold. If a provider accepted the
-first request before the worker recorded success, retrying can still duplicate
-the publication. Backfill can reconcile saved successes. Verify that no
+different run cannot replace an outstanding hold. If enforcement applies to
+the post, the hold blocks publication; in shadow mode the worker logs a
+warning and proceeds. If a provider accepted the first request before the
+worker recorded success, retrying can still duplicate the publication.
+Backfill can reconcile saved successes. Verify that no
 publication occurred before manually releasing a hold. `post_result_id` is
 retained even if the result is deleted.

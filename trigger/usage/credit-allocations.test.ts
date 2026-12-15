@@ -1,13 +1,19 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { reserveTeamCredit } from "./credit-allocations";
 import { historicalXLink } from "./backfill-team-credit-usage";
 
 const flag = "QUICKSTART_X_ENFORCEMENT_ENABLED";
-const original = process.env[flag];
-afterEach(() => {
-  if (original === undefined) delete process.env[flag];
-  else process.env[flag] = original;
-});
+const generalFlag = "SOCIAL_CREDIT_POLICY_ENFORCEMENT_ENABLED";
+for (const name of [flag, generalFlag]) {
+  const original = process.env[name];
+  beforeEach(() => {
+    delete process.env[name];
+  });
+  afterEach(() => {
+    if (original === undefined) delete process.env[name];
+    else process.env[name] = original;
+  });
+}
 
 const scope = {
   teamId: "team",
@@ -59,6 +65,29 @@ describe("team credit admission", () => {
     delete process.env[flag];
     await expect(reserveTeamCredit(client, scope)).resolves.toBeNull();
   });
+
+  test("an unresolved reservation allows publication in shadow mode", async () => {
+    const { client, rpc } = db({
+      data: { status: "publication_pending_reconciliation" },
+      error: null,
+    });
+    await expect(reserveTeamCredit(client, scope)).resolves.toBeNull();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([flag, generalFlag])(
+    "an unresolved reservation blocks publication when %s applies",
+    async (name) => {
+      process.env[name] = "true";
+      const { client } = db({
+        data: { status: "publication_pending_reconciliation" },
+        error: null,
+      });
+      await expect(reserveTeamCredit(client, scope)).rejects.toMatchObject({
+        details: { code: "publication_pending_reconciliation" },
+      });
+    },
+  );
 
   test("initializes a missing billing period and retries admission once", async () => {
     const reply = mock()

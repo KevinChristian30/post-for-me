@@ -73,11 +73,7 @@ export async function reserveTeamCredit(
   if (admission.status === "consumed" && admission.result)
     return { replay: admission.result };
   if (admission.status !== "admitted" || !admission.id) {
-    if (
-      enforce ||
-      enforceGeneral ||
-      admission.status === "publication_pending_reconciliation"
-    ) {
+    if (enforce || enforceGeneral) {
       throw new CreditAdmissionError({
         code: admission.status,
         cap: admission.cap,
@@ -86,6 +82,11 @@ export async function reserveTeamCredit(
     }
     if (admission.status === "quota_unavailable")
       logger.warn("Missing current credit window", scope);
+    if (admission.status === "publication_pending_reconciliation")
+      logger.warn(
+        "Publishing in shadow mode despite an unresolved credit reservation",
+        scope,
+      );
     return null;
   }
   return {
