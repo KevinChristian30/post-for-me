@@ -1,6 +1,6 @@
 export const platformAudioControllerDescription = `
 Discover audio for a connected social account in the authenticated project.
-This endpoint lists audio; it does not download audio or attach it to a post.
+Use the returned audio IDs in \`POST /social-posts\` to publish with selected audio.
 
 ## Supported connections
 
@@ -39,20 +39,22 @@ Shared duration_ms is a positive integer in **milliseconds**. Unknown or zero
 durations are omitted. Native TikTok track and clip durations remain in **seconds**.
 Preview URLs may be unavailable; Instagram download URLs expire after approximately 1.5 days.
 
-## Audio IDs
+## Publish with selected audio
 
 All IDs are opaque **strings**. Never convert them to numbers.
 
-- **Instagram**: id is platform_data.audio_id, the audio selection ID.
-- **TikTok Business photos**: use the commercial music library track ID
-  (id / platform_data.commercial_music_id) as music_sound_info.music_sound_id.
-- **TikTok Business videos**: select song_clip_id from
-  platform_data.full_duration_song_clip or platform_data.trending_song_clip for
-  music_sound_info.music_sound_id. Either clip may be missing or null; never fall
-  back to commercial_music_id for videos when a clip is unavailable.
+- **Instagram**: set \`platform_configurations.instagram.audio_configuration.audio_id\`
+  to the returned \`id\` (also available as \`platform_data.audio_id\`).
+  Selected audio is supported on single-video Reels with Facebook Login.
+- **TikTok Business**: set \`platform_configurations.tiktok_business.music_sound_info.music_sound_id\`
+  based on the type of post:
+  - **Photos**: use the commercial music library track ID (the returned \`id\`
+    or \`platform_data.commercial_music_id\`).
+  - **Videos**: use the \`song_clip_id\` from \`platform_data.full_duration_song_clip\`
+    or \`platform_data.trending_song_clip\`. If neither clip ID is available,
+    choose a different track. The commercial music library track ID is for photos only.
 
-Discovery does not itself guarantee that an audio selection can be published for
-every media type or connection.
+TikTok Business ignores selected music for drafts.
 
 ## Errors
 

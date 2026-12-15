@@ -90,7 +90,7 @@ export class PinterestConfigurationDto extends BaseConfigurationDto {
 export class InstagramConfigurationDto extends BaseConfigurationDto {
   @ApiProperty({
     description:
-      'Selected audio for a single video Reel, Facebook Login only. Not supported for Instagram Login, photos, carousels, or Stories. Publishing integration follows in PFM-1291.',
+      'Adds selected audio when publishing a single-video Reel to an Instagram account connected through Facebook Login. Use the audio ID returned by the Platform Audio endpoint. Not supported for Instagram Login, photos, carousels, or Stories.',
     type: InstagramAudioConfigurationDto,
     required: false,
   })
