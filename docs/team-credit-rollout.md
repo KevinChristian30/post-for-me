@@ -13,10 +13,12 @@
    for the same products; Legacy remains unlimited. Upgrade paths stay within
    each version. Missing or unrecognized pairs are not unlimited. Run
    `bun run ops/check-stripe-limit-codes.ts` from `dashboard/` to audit the
-   configured products. Webhooks read the current Stripe subscription named in
-   the event and sync its period without resetting counters. A cancellation
-   closes only the period tied to that subscription. Backfill and on-demand
-   sync still resolve the subscription by customer;
+   configured products. The API Stripe webhook is the sole webhook writer for
+   the credit ledger. It reads the current Stripe subscription named in the
+   event and syncs its period without resetting counters. A cancellation closes
+   only the period tied to that subscription. The Dashboard webhook continues
+   to handle API-key access, lifecycle tracking, and legacy usage limits.
+   Backfill and on-demand sync still resolve the subscription by customer;
    posting workers can also initialize a missing period from Stripe. Reconcile
    periods after changing product metadata, or to repair a missed webhook:
    run `bun run ops/reconcile-team-social-credit-usage-periods.ts <team_id>`

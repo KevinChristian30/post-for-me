@@ -127,39 +127,6 @@ describe("vendored dashboard catalog contract", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("uses the event subscription even when the customer has another subscription", async () => {
-    const list = vi.fn(async () => ({
-      data: [{ id: "sub_replacement", status: "active" }],
-    }));
-    const retrieve = vi.fn(async () => ({
-      id: "sub_event",
-      customer: "customer",
-      status: "canceled",
-    }));
-    const stripe = { subscriptions: { list, retrieve } } as unknown as Stripe;
-    const { client, rpc } = db(null, "inactive");
-    await expect(
-      syncTeamSocialCreditUsagePeriod(
-        client,
-        stripe,
-        "team",
-        "customer",
-        "sub_event",
-      ),
-    ).resolves.toMatchObject({ usagePeriod: null });
-    expect(retrieve).toHaveBeenCalledWith("sub_event", {
-      expand: ["items.data.price.product"],
-    });
-    expect(list).not.toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledWith(
-      "sync_team_social_credit_usage_period",
-      expect.objectContaining({
-        p_status: "inactive",
-        p_stripe_subscription_id: "sub_event",
-      }),
-    );
-  });
-
   it("closes the active social credit usage period when the customer no longer has an active subscription", async () => {
     const stripe = {
       subscriptions: {

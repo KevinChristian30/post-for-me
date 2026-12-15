@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import { stripe } from "~/lib/.server/stripe";
 import { withSupabase } from "~/lib/.server/supabase";
 import { STRIPE_METER_EVENT_ID } from "~/lib/.server/stripe.constants";
-import { getSubscriptionPlanInfo } from "~/lib/.server/get-subscription-plan-info";
+import { getCatalogSubscriptionPlanInfo } from "~/lib/.server/get-catalog-subscription-plan-info";
 
 export const loader = withSupabase(async ({ supabase, params }) => {
   const { teamId } = params;
@@ -39,7 +39,7 @@ export const loader = withSupabase(async ({ supabase, params }) => {
 
       if (subscription) {
         // Get plan info to determine post limit
-        planInfo = await getSubscriptionPlanInfo(subscription);
+        planInfo = await getCatalogSubscriptionPlanInfo(subscription);
 
         const item = subscription.items.data[0];
         const startTime = item.current_period_start;

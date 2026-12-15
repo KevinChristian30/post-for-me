@@ -41,17 +41,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("getSubscriptionPlanInfo", () => {
+describe("subscription plan lookup", () => {
   it("keeps feed-authorizing key metadata when the allowance cannot be resolved", async () => {
     catalogFailure.mockImplementation(() => {
       throw new Error("Missing limit_code");
     });
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { getSubscriptionKeyPlanMetadata, getSubscriptionPlanIdentity } =
+    const { getSubscriptionKeyPlanMetadata } =
+      await import("./get-catalog-subscription-plan-info");
+    const { getSubscriptionPlanInfo } =
       await import("./get-subscription-plan-info");
-    expect(getSubscriptionPlanIdentity(subscription("prod_1k")).isLegacy).toBe(
-      false,
-    );
+    expect(getSubscriptionPlanInfo(subscription("prod_1k"))).toMatchObject({
+      isLegacy: false,
+      postLimit: 1000,
+    });
     expect(catalogFailure).not.toHaveBeenCalled();
     expect(
       await getSubscriptionKeyPlanMetadata(subscription("prod_1k")),
@@ -62,10 +65,10 @@ describe("getSubscriptionPlanInfo", () => {
     });
   });
   it("recognizes enterprise as new pricing with its limit and system credentials", async () => {
-    const { getSubscriptionPlanInfo } =
-      await import("./get-subscription-plan-info");
+    const { getCatalogSubscriptionPlanInfo } =
+      await import("./get-catalog-subscription-plan-info");
     expect(
-      await getSubscriptionPlanInfo(subscription("prod_enterprise")),
+      await getCatalogSubscriptionPlanInfo(subscription("prod_enterprise")),
     ).toEqual({
       isLegacy: false,
       isNewPricing: true,
@@ -80,7 +83,7 @@ describe("getSubscriptionPlanInfo", () => {
   it("preserves self-serve plan recognition", async () => {
     const { getSubscriptionPlanInfo } =
       await import("./get-subscription-plan-info");
-    expect(await getSubscriptionPlanInfo(subscription("prod_1k"))).toEqual({
+    expect(getSubscriptionPlanInfo(subscription("prod_1k"))).toEqual({
       isLegacy: false,
       isNewPricing: true,
       productId: "prod_1k",
@@ -94,7 +97,7 @@ describe("getSubscriptionPlanInfo", () => {
   it("preserves legacy plan recognition", async () => {
     const { getSubscriptionPlanInfo } =
       await import("./get-subscription-plan-info");
-    expect(await getSubscriptionPlanInfo(subscription("prod_legacy"))).toEqual({
+    expect(getSubscriptionPlanInfo(subscription("prod_legacy"))).toEqual({
       isLegacy: true,
       isNewPricing: false,
       productId: "prod_legacy",
@@ -117,10 +120,10 @@ describe("getSubscriptionPlanInfo", () => {
       price: null,
       includesSystemCredentials: false,
     };
-    expect(await getSubscriptionPlanInfo(subscription("prod_unknown"))).toEqual(
+    expect(getSubscriptionPlanInfo(subscription("prod_unknown"))).toEqual(
       noPlan,
     );
-    expect(await getSubscriptionPlanInfo(null)).toEqual(noPlan);
+    expect(getSubscriptionPlanInfo(null)).toEqual(noPlan);
   });
 
   it("omits enterprise when its environment variable is unset", async () => {
@@ -132,8 +135,7 @@ describe("getSubscriptionPlanInfo", () => {
     expect(ENTERPRISE_PRODUCTS).toEqual([]);
     expect(NEW_PRICING_TIER_PRODUCT_IDS).not.toContain("");
     expect(
-      (await getSubscriptionPlanInfo(subscription("prod_enterprise")))
-        .isNewPricing,
+      getSubscriptionPlanInfo(subscription("prod_enterprise")).isNewPricing,
     ).toBe(false);
   });
 });

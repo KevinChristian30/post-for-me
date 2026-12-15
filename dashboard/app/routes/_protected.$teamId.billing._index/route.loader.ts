@@ -12,7 +12,7 @@ import {
   getPricingTiers,
   type PricingTier,
 } from "~/lib/.server/pricing-catalog";
-import { getSubscriptionPlanInfo } from "~/lib/.server/get-subscription-plan-info";
+import { getCatalogSubscriptionPlanInfo } from "~/lib/.server/get-catalog-subscription-plan-info";
 import {
   SCHEDULE_TYPE,
   findScheduleOfType,
@@ -89,7 +89,7 @@ export const loader = withSupabase(async (context) => {
     ) {
       subscription = latestSubscription;
       hasSubscription = true;
-      planInfo = await getSubscriptionPlanInfo(subscription);
+      planInfo = await getCatalogSubscriptionPlanInfo(subscription);
       isLegacyPlan = planInfo.isLegacy;
       isNewPricingPlan = planInfo.isNewPricing;
 

@@ -13,7 +13,11 @@ import type { Database } from "~/lib/.server/database.types";
 type UsageWindow =
   Database["public"]["Tables"]["social_post_team_usage"]["Row"];
 
-// Keep the deployed usage table on the legacy numeric Stripe allowance.
+// Vendored from trigger/usage/backfill-team-usage.ts — dashboard and trigger are
+// separate siblings with no shared package, so this pattern is copied rather
+// than imported. `product.metadata.social_post_limit` is the actual source
+// of truth for `social_post_team_usage.limit` (unlike `PRICING_TIERS`, which
+// is display/tier-ordering only).
 const getSubscriptionItemProduct = async (
   item: Stripe.SubscriptionItem,
 ): Promise<Stripe.Product> => {
@@ -31,21 +35,20 @@ const getSubscriptionItemProduct = async (
 
 const getSubscriptionLimitDetails = async (
   subscription: Stripe.Subscription,
-): Promise<{
-  limit: number;
-  item: Stripe.SubscriptionItem;
-}> => {
+): Promise<{ limit: number; item: Stripe.SubscriptionItem }> => {
   for (const item of subscription.items.data) {
     const product = await getSubscriptionItemProduct(item);
-    if (product.id === process.env.STRIPE_CREDS_ADDON_PRODUCT_ID) continue;
-    const value = product.metadata.social_post_limit;
-    const limit = Number(value);
-    if (value && Number.isFinite(limit) && limit > 0) {
+    const limitValue = product.metadata.social_post_limit;
+    const limit = Number(limitValue);
+
+    if (limitValue && Number.isFinite(limit) && limit > 0) {
       return { limit, item };
     }
   }
 
-  throw new Error("No subscription item has valid social_post_limit metadata");
+  throw new Error(
+    "No subscription item has valid social_post_limit metadata",
+  );
 };
 
 const getLatestUsageWindow = async (
@@ -90,12 +93,11 @@ export async function syncTeamUsageLimitOnUpgrade(
   }
 
   let newLimit: number;
-
   try {
     ({ limit: newLimit } = await getSubscriptionLimitDetails(subscription));
   } catch (error) {
     console.error(
-      "Could not resolve product social_post_limit for subscription, skipping usage limit sync:",
+      "Could not resolve social_post_limit for subscription, skipping usage limit sync:",
       error,
     );
     return;
@@ -112,15 +114,13 @@ export async function syncTeamUsageLimitOnUpgrade(
     return;
   }
 
-  if (newLimit < window.limit) {
+  if (newLimit <= window.limit) {
     return;
   }
 
   const { error: updateError } = await supabaseServiceRole
     .from("social_post_team_usage")
     .update({ limit: newLimit })
-    // An increment or another webhook may have already applied a larger plan.
-    .lte("limit", newLimit)
     .eq("team_id", team.id)
     .eq("start_at", window.start_at)
     .eq("end_at", window.end_at);
@@ -128,8 +128,6 @@ export async function syncTeamUsageLimitOnUpgrade(
   if (updateError) {
     throw updateError;
   }
-
-  if (newLimit === window.limit) return;
 
   const customerId = subscription.customer as string;
   await releaseSchedulesForCustomer({

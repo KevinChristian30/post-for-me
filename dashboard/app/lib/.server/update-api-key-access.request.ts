@@ -1,7 +1,7 @@
 import { unkey } from "~/lib/.server/unkey";
 import { UNKEY_API_ID } from "~/lib/.server/unkey.constants";
 import { stripe } from "~/lib/.server/stripe";
-import { getSubscriptionKeyPlanMetadata } from "./get-subscription-plan-info";
+import { getSubscriptionPlanInfo } from "./get-subscription-plan-info";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~/lib/.server/database.types";
@@ -16,9 +16,7 @@ type UpdateAPIKeyAccessParams = {
 export async function updateAPIKeyAccess(
   params: UpdateAPIKeyAccessParams,
   supabaseServiceRole: SupabaseClient<Database>,
-  { retryOnError = false } = {},
 ) {
-  const failures: unknown[] = [];
   console.log(
     `${params.enabled ? "Enabling" : "Disabling"} API keys for ${
       params.stripeCustomerId
@@ -40,8 +38,6 @@ export async function updateAPIKeyAccess(
       .single();
 
     if (_team.error || !_team.data) {
-      if (retryOnError)
-        throw _team.error ?? new Error("No Stripe team for key access update");
       console.error(
         `Failed to find team for customer ${params.stripeCustomerId}:`,
         _team.error,
@@ -75,7 +71,7 @@ export async function updateAPIKeyAccess(
   }
 
   // Get plan info to add to metadata
-  let planMetadata: Record<string, string> = {};
+  const planMetadata: Record<string, string> = {};
   if (stripeCustomerId) {
     try {
       const subscriptions = await stripe.subscriptions.list({
@@ -85,9 +81,21 @@ export async function updateAPIKeyAccess(
       });
 
       if (subscriptions.data.length > 0) {
-        planMetadata = await getSubscriptionKeyPlanMetadata(
-          subscriptions.data[0],
-        );
+        const planInfo = getSubscriptionPlanInfo(subscriptions.data[0]);
+        if (planInfo.productId) {
+          planMetadata.plan_product_id = planInfo.productId;
+        }
+        if (planInfo.planName) {
+          planMetadata.plan_name = planInfo.planName;
+        }
+        if (planInfo.postLimit) {
+          planMetadata.plan_post_limit = planInfo.postLimit.toString();
+        }
+        planMetadata.plan_type = planInfo.isNewPricing
+          ? "new_pricing"
+          : planInfo.isLegacy
+            ? "legacy"
+            : "unknown";
       }
     } catch (error) {
       console.error("Error fetching plan info for API key metadata:", error);
@@ -102,7 +110,6 @@ export async function updateAPIKeyAccess(
     .eq("team_id", team.id);
 
   if (projects.error) {
-    if (retryOnError) throw projects.error;
     console.error(
       `Failed to find projects for team ${team.id}:`,
       projects.error,
@@ -177,7 +184,6 @@ export async function updateAPIKeyAccess(
       }
     } catch (error) {
       console.error(`Error processing project ${project.id}:`, error);
-      failures.push(error);
     }
   }
 
@@ -237,9 +243,6 @@ export async function updateAPIKeyAccess(
       }
     } catch (error) {
       console.error(`Error processing project ${project.id}:`, error);
-      failures.push(error);
     }
   }
-  if (retryOnError && failures.length)
-    throw new AggregateError(failures, "Failed to update API key access");
 }

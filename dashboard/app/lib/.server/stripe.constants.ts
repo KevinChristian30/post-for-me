@@ -114,6 +114,10 @@ export const ENTERPRISE_PRODUCTS = [
   },
 ].filter((tier) => tier.productId);
 
+// Fixed allowances used by legacy billing and webhook consumers.
+export const PRICING_TIERS = PRICING_PRODUCTS;
+export const ENTERPRISE_TIERS = ENTERPRISE_PRODUCTS;
+
 if (!STRIPE_SECRET_KEY || STRIPE_SECRET_KEY.trim() === "") {
   throw new Error("STRIPE_SECRET_KEY is not defined");
 }

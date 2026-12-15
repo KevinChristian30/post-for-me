@@ -13,7 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~/lib/.server/database.types";
 import { customerHasActiveSubscriptions } from "../customer-has-active-subscriptions.request";
 import { stripe } from "../stripe";
-import { getSubscriptionKeyPlanMetadata } from "../get-subscription-plan-info";
+import { getSubscriptionKeyPlanMetadata } from "../get-catalog-subscription-plan-info";
 
 interface DashboardKeyContext {
   apiKey: string | null;

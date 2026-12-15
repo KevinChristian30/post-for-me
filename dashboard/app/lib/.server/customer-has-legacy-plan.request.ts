@@ -1,5 +1,5 @@
 import { stripe } from "./stripe";
-import { getSubscriptionPlanIdentity } from "./get-subscription-plan-info";
+import { getSubscriptionPlanIdentity } from "./get-catalog-subscription-plan-info";
 
 export async function customerHasLegacyPlan(
   stripeCustomerId: string | null | undefined,

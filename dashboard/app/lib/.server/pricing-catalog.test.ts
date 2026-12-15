@@ -97,11 +97,14 @@ describe("database-backed pricing allowances", () => {
     ).toBe(false);
     expect((await getPricingTiers(true)).at(-1)?.posts).toBe(345678);
   });
-  it("plan information and analytics receive catalog post limits", async () => {
+  it("uses catalog allowances for billing and fixed allowances for the webhook", async () => {
+    const { getCatalogSubscriptionPlanInfo } =
+      await import("./get-catalog-subscription-plan-info");
     const sub = {
       items: { data: [{ price: { product: "prod_small" } }] },
     } as Stripe.Subscription;
-    expect((await getSubscriptionPlanInfo(sub)).postLimit).toBe(1234);
+    expect((await getCatalogSubscriptionPlanInfo(sub)).postLimit).toBe(1234);
+    expect(getSubscriptionPlanInfo(sub).postLimit).toBe(1000);
   });
   it("fails closed if a configured product code cannot be resolved", async () => {
     rows.delete("code-prod_large");

@@ -6,7 +6,7 @@ import { withSupabase } from "~/lib/.server/supabase";
 import { unkey } from "~/lib/.server/unkey";
 import { RATE_LIMITS, UNKEY_API_ID } from "~/lib/.server/unkey.constants";
 import { stripe } from "~/lib/.server/stripe";
-import { getSubscriptionKeyPlanMetadata } from "~/lib/.server/get-subscription-plan-info";
+import { getSubscriptionKeyPlanMetadata } from "~/lib/.server/get-catalog-subscription-plan-info";
 
 export const action = withSupabase(async ({ supabase, params }) => {
   const { teamId, projectId } = params;
