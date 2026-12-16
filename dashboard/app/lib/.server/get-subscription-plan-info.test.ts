@@ -1,6 +1,22 @@
 import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const { catalogFailure } = vi.hoisted(() => ({ catalogFailure: vi.fn() }));
+vi.mock("./pricing-catalog", () => ({
+  getPricingTier: async (id: string) => {
+    catalogFailure();
+    return [
+      { productId: "prod_1k", name: "Pro", posts: 1000, price: 10 },
+      {
+        productId: "prod_enterprise",
+        name: "Enterprise",
+        posts: 300000,
+        price: 1500,
+      },
+    ].find((tier) => tier.productId === id);
+  },
+}));
+
 function subscription(productId: string): Stripe.Subscription {
   return {
     status: "active",
@@ -9,6 +25,7 @@ function subscription(productId: string): Stripe.Subscription {
 }
 
 beforeEach(() => {
+  catalogFailure.mockReset();
   vi.resetModules();
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_plans");
   vi.stubEnv("STRIPE_API_PRODUCT_ID", "prod_legacy");
@@ -24,11 +41,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("getSubscriptionPlanInfo", () => {
-  it("recognizes enterprise as new pricing with its limit and system credentials", async () => {
+describe("subscription plan lookup", () => {
+  it("keeps feed-authorizing key metadata when the allowance cannot be resolved", async () => {
+    catalogFailure.mockImplementation(() => {
+      throw new Error("Missing limit_code");
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { getSubscriptionKeyPlanMetadata } =
+      await import("./get-catalog-subscription-plan-info");
     const { getSubscriptionPlanInfo } =
       await import("./get-subscription-plan-info");
-    expect(getSubscriptionPlanInfo(subscription("prod_enterprise"))).toEqual({
+    expect(getSubscriptionPlanInfo(subscription("prod_1k"))).toMatchObject({
+      isLegacy: false,
+      postLimit: 1000,
+    });
+    expect(catalogFailure).not.toHaveBeenCalled();
+    expect(
+      await getSubscriptionKeyPlanMetadata(subscription("prod_1k")),
+    ).toEqual({
+      plan_type: "new_pricing",
+      plan_product_id: "prod_1k",
+      plan_name: "Pro",
+    });
+  });
+  it("recognizes enterprise as new pricing with its limit and system credentials", async () => {
+    const { getCatalogSubscriptionPlanInfo } =
+      await import("./get-catalog-subscription-plan-info");
+    expect(
+      await getCatalogSubscriptionPlanInfo(subscription("prod_enterprise")),
+    ).toEqual({
       isLegacy: false,
       isNewPricing: true,
       productId: "prod_enterprise",
@@ -87,11 +128,11 @@ describe("getSubscriptionPlanInfo", () => {
 
   it("omits enterprise when its environment variable is unset", async () => {
     vi.stubEnv("STRIPE_PRICING_TIER_ENTERPRISE_300K_PRODUCT_ID", undefined);
-    const { ENTERPRISE_TIERS, NEW_PRICING_TIER_PRODUCT_IDS } =
+    const { ENTERPRISE_PRODUCTS, NEW_PRICING_TIER_PRODUCT_IDS } =
       await import("./stripe.constants");
     const { getSubscriptionPlanInfo } =
       await import("./get-subscription-plan-info");
-    expect(ENTERPRISE_TIERS).toEqual([]);
+    expect(ENTERPRISE_PRODUCTS).toEqual([]);
     expect(NEW_PRICING_TIER_PRODUCT_IDS).not.toContain("");
     expect(
       getSubscriptionPlanInfo(subscription("prod_enterprise")).isNewPricing,
