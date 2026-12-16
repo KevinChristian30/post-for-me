@@ -1,9 +1,6 @@
 # Team credit rollout
 
-1. Apply `20261207120000_team_credit_usage.sql` and
-   `20261215120000_replace_unfinished_credit_reservations.sql` in order.
-   If upgrading existing workers, deploy the worker that omits the optional
-   run and attempt arguments and drain older runs before the second migration.
+1. Apply `20261207120000_team_credit_usage.sql` before deploying the workers.
    Leave both enforcement flags unset initially. Legacy general usage, Stripe
    metering, and legacy upgrade automation continue in shadow mode. Keep the
    existing Stripe `social_post_limit` metadata: the deployed legacy counter
