@@ -99,7 +99,7 @@ jobs:
       - name: Apply Supabase migrations
         id: supabase
         working-directory: api
-        run: supabase db push --remote
+        run: supabase db push --remote --yes
 
   deploy-api:
     name: Deploy API

@@ -70,11 +70,8 @@ CREATE TABLE public.team_social_credit_allocations (
     post_id text NOT NULL,
     post_result_id text,
     provider_post_id text,
-    trigger_run_id text CHECK (trigger_run_id <> ''),
-    trigger_attempt integer CHECK (trigger_attempt > 0),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CHECK ((trigger_run_id IS NULL) = (trigger_attempt IS NULL)),
     FOREIGN KEY (social_credit_usage_period_id, team_id)
         REFERENCES public.team_social_credit_usage_periods(id, team_id) ON DELETE CASCADE
 );
@@ -142,8 +139,7 @@ $$;
 
 CREATE FUNCTION public.reserve_team_credit(
     p_team_id text, p_post_id text, p_account_id text, p_slot text, p_has_link boolean,
-    p_enforce boolean DEFAULT false, p_content_type text DEFAULT 'text', p_enforce_general boolean DEFAULT false,
-    p_trigger_run_id text DEFAULT NULL, p_trigger_attempt integer DEFAULT NULL
+    p_enforce boolean DEFAULT false, p_content_type text DEFAULT 'text', p_enforce_general boolean DEFAULT false
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_platform social_provider; v_project_type text; v_project_id text;
     v_usage team_social_credit_usage_periods; v_policy social_credit_policy;
@@ -160,20 +156,15 @@ BEGIN
 
     PERFORM pg_advisory_xact_lock(hashtextextended('credits:' || p_team_id, 0));
     SELECT * INTO v_previous FROM team_social_credit_allocations WHERE operation_key = v_key;
-    IF FOUND AND v_previous.status <> 'released' THEN
-        IF v_previous.status = 'consumed' THEN
-            SELECT to_jsonb(r) - 'id' - 'created_at' - 'updated_at' INTO v_result
-            FROM social_post_results r WHERE r.id = v_previous.post_result_id AND r.success;
-            RETURN jsonb_build_object('status', 'consumed', 'result', coalesce(v_result,
-                jsonb_build_object('success', true, 'post_id', p_post_id, 'provider_connection_id', p_account_id,
-                    'provider_post_id', v_previous.provider_post_id)));
-        END IF;
-        -- Only a later attempt of the same Trigger run can replace an unfinished hold.
-        IF p_trigger_run_id = v_previous.trigger_run_id AND p_trigger_attempt > v_previous.trigger_attempt THEN
-            UPDATE team_social_credit_allocations SET status = 'released', updated_at = now() WHERE id = v_previous.id;
-        ELSE
-            RETURN jsonb_build_object('status', 'publication_pending_reconciliation');
-        END IF;
+    IF v_previous.status = 'consumed' THEN
+        SELECT to_jsonb(r) - 'id' - 'created_at' - 'updated_at' INTO v_result
+        FROM social_post_results r WHERE r.id = v_previous.post_result_id AND r.success;
+        RETURN jsonb_build_object('status', 'consumed', 'result', coalesce(v_result,
+            jsonb_build_object('success', true, 'post_id', p_post_id, 'provider_connection_id', p_account_id,
+                'provider_post_id', v_previous.provider_post_id)));
+    ELSIF v_previous.status = 'reserved' THEN
+        -- Release before checking quota so the replacement never counts its own hold.
+        UPDATE team_social_credit_allocations SET status = 'released', updated_at = now() WHERE id = v_previous.id;
     END IF;
 
     SELECT * INTO v_usage FROM team_social_credit_usage_periods
@@ -202,13 +193,13 @@ BEGIN
         END IF;
     END IF;
 
-    -- A retry gets a fresh identity so a delayed finalization cannot mutate it.
-    DELETE FROM team_social_credit_allocations WHERE operation_key = v_key AND status = 'released';
+    -- A fresh identity prevents delayed finalization from mutating the replacement.
+    DELETE FROM team_social_credit_allocations WHERE id = v_previous.id AND status = 'released';
     INSERT INTO team_social_credit_allocations(social_credit_usage_period_id, operation_key, project_type, platform,
-        content_type, tags, project_id, team_id, status, post_id, trigger_run_id, trigger_attempt)
+        content_type, tags, project_id, team_id, status, post_id)
     VALUES (v_usage.id, v_key, v_project_type, v_platform, p_content_type,
         CASE WHEN v_platform = 'x' AND p_has_link THEN ARRAY['with_link'] ELSE ARRAY[]::text[] END,
-        v_project_id, p_team_id, 'reserved', p_post_id, p_trigger_run_id, p_trigger_attempt) RETURNING id INTO v_id;
+        v_project_id, p_team_id, 'reserved', p_post_id) RETURNING id INTO v_id;
     RETURN jsonb_build_object('status', 'admitted', 'id', v_id);
 END;
 $$;
@@ -341,10 +332,10 @@ $$;
 REVOKE ALL ON FUNCTION public.get_current_x_credit_usage(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_current_x_credit_usage(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.sync_team_social_credit_usage_period(text,text,timestamptz,text,text,timestamptz,timestamptz,boolean,text,text),
-    public.reserve_team_credit(text,text,text,text,boolean,boolean,text,boolean,text,integer), public.transition_team_credit(bigint,text,text,text),
+    public.reserve_team_credit(text,text,text,text,boolean,boolean,text,boolean), public.transition_team_credit(bigint,text,text,text),
     public.record_historical_team_credit(text,bigint,text,boolean,boolean), public.link_team_credit_post_result(text),
     public.get_social_credit_periods_over_threshold(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.sync_team_social_credit_usage_period(text,text,timestamptz,text,text,timestamptz,timestamptz,boolean,text,text),
-    public.reserve_team_credit(text,text,text,text,boolean,boolean,text,boolean,text,integer), public.transition_team_credit(bigint,text,text,text),
+    public.reserve_team_credit(text,text,text,text,boolean,boolean,text,boolean), public.transition_team_credit(bigint,text,text,text),
     public.record_historical_team_credit(text,bigint,text,boolean,boolean), public.link_team_credit_post_result(text),
     public.get_social_credit_periods_over_threshold(integer) TO service_role;
