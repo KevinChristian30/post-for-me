@@ -66,29 +66,6 @@ describe("team credit admission", () => {
     await expect(reserveTeamCredit(client, scope)).resolves.toBeNull();
   });
 
-  test("an unresolved reservation allows publication in shadow mode", async () => {
-    const { client, rpc } = db({
-      data: { status: "publication_pending_reconciliation" },
-      error: null,
-    });
-    await expect(reserveTeamCredit(client, scope)).resolves.toBeNull();
-    expect(rpc).toHaveBeenCalledTimes(1);
-  });
-
-  test.each([flag, generalFlag])(
-    "an unresolved reservation blocks publication when %s applies",
-    async (name) => {
-      process.env[name] = "true";
-      const { client } = db({
-        data: { status: "publication_pending_reconciliation" },
-        error: null,
-      });
-      await expect(reserveTeamCredit(client, scope)).rejects.toMatchObject({
-        details: { code: "publication_pending_reconciliation" },
-      });
-    },
-  );
-
   test("initializes a missing billing period and retries admission once", async () => {
     const reply = mock()
       .mockResolvedValueOnce({ data: { status: "quota_unavailable" } })

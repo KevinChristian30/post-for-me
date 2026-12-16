@@ -980,8 +980,6 @@ export type Database = {
           status: string
           tags: string[]
           team_id: string
-          trigger_attempt: number | null
-          trigger_run_id: string | null
           updated_at: string
         }
         Insert: {
@@ -1000,8 +998,6 @@ export type Database = {
           status: string
           tags?: string[]
           team_id: string
-          trigger_attempt?: number | null
-          trigger_run_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -1020,8 +1016,6 @@ export type Database = {
           status?: string
           tags?: string[]
           team_id?: string
-          trigger_attempt?: number | null
-          trigger_run_id?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -1514,8 +1508,6 @@ export type Database = {
           p_post_id: string
           p_slot: string
           p_team_id: string
-          p_trigger_attempt?: number
-          p_trigger_run_id?: string
         }
         Returns: Json
       }

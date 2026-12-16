@@ -208,7 +208,7 @@ export const postToPlatform = task({
     },
   },
   machine: "small-2x",
-  run: async (payload: IndividualPostData, { ctx }): Promise<PostResult> => {
+  run: async (payload: IndividualPostData): Promise<PostResult> => {
     const {
       platform,
       media: inputMedia,
@@ -228,7 +228,6 @@ export const postToPlatform = task({
       postId,
       accountId: account.id,
       quickstartX: platform === "x" && isSystemProject,
-      triggerAttempt: { runId: ctx.run.id, number: ctx.attempt.number },
       slot:
         platformConfig &&
         "placement" in platformConfig &&

@@ -28,7 +28,6 @@ export async function reserveTeamCredit(
     accountId: string;
     slot: string;
     quickstartX: boolean;
-    triggerAttempt?: { runId: string; number: number };
   },
   hasLink = false,
   contentType: "image" | "video" | "text" = "text",
@@ -52,8 +51,6 @@ export async function reserveTeamCredit(
           p_content_type: contentType,
           p_enforce: enforce,
           p_enforce_general: enforceGeneral,
-          p_trigger_run_id: scope.triggerAttempt?.runId,
-          p_trigger_attempt: scope.triggerAttempt?.number,
         })
         .abortSignal(AbortSignal.timeout(2000));
       if (error || !data) throw error ?? new Error("Missing credit admission");
@@ -82,11 +79,6 @@ export async function reserveTeamCredit(
     }
     if (admission.status === "quota_unavailable")
       logger.warn("Missing current credit window", scope);
-    if (admission.status === "publication_pending_reconciliation")
-      logger.warn(
-        "Publishing in shadow mode despite an unresolved credit reservation",
-        scope,
-      );
     return null;
   }
   return {

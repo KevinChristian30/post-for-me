@@ -1,7 +1,9 @@
 # Team credit rollout
 
-1. Apply `20261207120000_team_credit_usage.sql`. This creates `social_credit_policy`,
-   `team_social_credit_usage_periods`, and `team_social_credit_allocations`.
+1. Apply `20261207120000_team_credit_usage.sql` and
+   `20261215120000_replace_unfinished_credit_reservations.sql` in order.
+   If upgrading existing workers, deploy the worker that omits the optional
+   run and attempt arguments and drain older runs before the second migration.
    Leave both enforcement flags unset initially. Legacy general usage, Stripe
    metering, and legacy upgrade automation continue in shadow mode. Keep the
    existing Stripe `social_post_limit` metadata: the deployed legacy counter
@@ -55,13 +57,11 @@
 
 Allocations start `reserved` at publication time, move to `consumed` on a
 successful result, and move to `released` on any failed result, including X
-timeouts. A later attempt of the same Trigger run (including an OOM retry)
-releases its old hold and checks quota again before reserving. A consumed
-allocation replays the success without publishing or metering again. A
-different run cannot replace an outstanding hold. If enforcement applies to
-the post, the hold blocks publication; in shadow mode the worker logs a
-warning and proceeds. If a provider accepted the first request before the
-worker recorded success, retrying can still duplicate the publication.
+timeouts. Any attempt for the same post, account, and publication slot releases
+an unfinished hold before checking quota. A new reservation gets a fresh ID,
+so late results cannot finalize its replacement. A consumed allocation replays
+the success without publishing or metering again. Reservations do not prevent
+concurrent workers from publishing the same post.
 Backfill can reconcile saved successes. Verify that no
 publication occurred before manually releasing a hold. `post_result_id` is
 retained even if the result is deleted.

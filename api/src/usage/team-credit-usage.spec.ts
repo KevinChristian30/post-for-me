@@ -55,7 +55,6 @@ suite('Quickstart X transactional ledger', () => {
     enforce = true,
     contentType = 'image',
     enforceGeneral = false,
-    owner?: { runId: string; attempt: number },
   ) {
     const { rows } = await db.query<{
       r: {
@@ -65,7 +64,7 @@ suite('Quickstart X transactional ledger', () => {
         reset_at?: string;
         result?: unknown;
       };
-    }>("select reserve_team_credit($1,$2,$3,'post',$4,$5,$6,$7,$8,$9) as r", [
+    }>("select reserve_team_credit($1,$2,$3,'post',$4,$5,$6,$7) as r", [
       team,
       postId,
       a,
@@ -73,8 +72,6 @@ suite('Quickstart X transactional ledger', () => {
       enforce,
       contentType,
       enforceGeneral,
-      owner?.runId,
-      owner?.attempt,
     ]);
     return rows[0].r;
   }
@@ -229,40 +226,34 @@ suite('Quickstart X transactional ledger', () => {
   });
 
   it.each([false, true])(
-    'replaces an earlier hold only on a later attempt of the same run (enforcement=%s)',
+    'replaces unfinished holds without double counting or accepting stale results (enforcement=%s)',
     async (enforce) => {
       const postId = await post();
-      const admit = (runId: string, attempt: number) =>
-        reserve(postId, true, account, enforce, 'image', enforce, {
-          runId,
-          attempt,
-        });
-      const first = await admit('run-a', 1);
+      const admit = () =>
+        reserve(postId, true, account, enforce, 'image', enforce);
+      const first = await admit();
       expect(first.status).toBe('admitted');
-      expect((await admit('run-b', 2)).status).toBe(
-        'publication_pending_reconciliation',
-      );
-      expect((await admit('run-a', 1)).status).toBe(
-        'publication_pending_reconciliation',
-      );
       // The existing hold uses the only link slot. Replacement must not count it twice.
-      const attempts = await Promise.all([
-        admit('run-a', 2),
-        admit('run-a', 2),
-      ]);
-      expect(attempts.map(({ status }) => status).sort()).toEqual([
+      const attempts = await Promise.all([admit(), admit()]);
+      expect(attempts.map(({ status }) => status)).toEqual([
         'admitted',
-        'publication_pending_reconciliation',
+        'admitted',
       ]);
-      const retry = attempts.find(({ status }) => status === 'admitted')!;
-      expect(retry.id).not.toBe(first.id);
-      expect((await admit('run-a', 1)).status).toBe(
-        'publication_pending_reconciliation',
+      const { rows } = await db.query<{ id: string }>(
+        `select id from team_social_credit_allocations
+         where post_id = $1 and status = 'reserved'`,
+        [postId],
       );
+      expect(rows).toHaveLength(1);
+      const retryId = Number(rows[0].id);
+      expect(attempts.map(({ id }) => id)).toContain(retryId);
+      expect(new Set([first.id, ...attempts.map(({ id }) => id)]).size).toBe(3);
       await transition(first.id, 'consumed', 'stale-result');
+      const superseded = attempts.find(({ id }) => id !== retryId)!;
+      await transition(superseded.id, 'released');
       expect((await usage()).credits_used).toBe('0');
-      await transition(retry.id, 'consumed', 'published');
-      expect(await admit('run-a', 3)).toMatchObject({
+      await transition(retryId, 'consumed', 'published');
+      expect(await admit()).toMatchObject({
         status: 'consumed',
         result: { provider_post_id: 'published' },
       });
@@ -272,22 +263,12 @@ suite('Quickstart X transactional ledger', () => {
 
   it('releases the old hold when a retry is denied by the current policy', async () => {
     const postId = await post();
-    const first = await reserve(postId, true, account, true, 'image', false, {
-      runId: 'run-a',
-      attempt: 1,
-    });
+    const first = await reserve(postId, true);
     await db.query(
       'update social_credit_policy set x_link_credits = 0 where version = $1',
       [team],
     );
-    expect(
-      (
-        await reserve(postId, true, account, true, 'image', false, {
-          runId: 'run-a',
-          attempt: 2,
-        })
-      ).status,
-    ).toBe('quota_link');
+    expect((await reserve(postId, true)).status).toBe('quota_link');
     const { rows } = await db.query<{ status: string }>(
       'select status from team_social_credit_allocations where id = $1',
       [first.id],
@@ -398,6 +379,11 @@ suite('Quickstart X transactional ledger', () => {
 
   it('previews history in an existing window before billing is resynced', async () => {
     const result = await save(await post(), randomUUID());
+    // Keep the result strictly before the millisecond-precision cutoff.
+    await db.query(
+      "update social_post_results set created_at = now() - interval '1 second' where id = $1",
+      [result],
+    );
     expect(await sync(null, undefined, null, 'inactive')).toBe('inactive');
     expect(await historical(result, true, true)).toBe('recorded');
     await expect(historical(result, true)).rejects.toThrow();
