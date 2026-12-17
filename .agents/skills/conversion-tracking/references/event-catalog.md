@@ -159,7 +159,7 @@ These are **user-lifecycle** events: they fire from in-app route actions (not th
 
 | | |
 |---|---|
-| Fires | `trigger/process-usage-limits.ts` cron schedules an automated upgrade (first schedule + escalation) |
+| Fires | `trigger/usage/process-usage-limits.ts` cron schedules an automated upgrade (first schedule + escalation) |
 | Flag | `system_triggered: true` |
 | properties | `from_post_limit`, `to_post_limit`, `previous_scheduled_post_limit`, `usage_count`, `current_limit`, `is_escalation` |
 | dedupe | `subscription_upgrade_scheduled:<subscription.id>:<toTier.productId>` |
@@ -171,7 +171,7 @@ These are **user-lifecycle** events: they fire from in-app route actions (not th
 | | |
 |---|---|
 | Fires | Any outbound notification is confirmed delivered on a channel (email status `sent` today) |
-| Source | `trigger/process-team-notification.ts` → `trackNotificationSent`, on the real delivery moment |
+| Source | `trigger/notifications/process-team-notification.ts` → `trackNotificationSent`, on the real delivery moment |
 | distinct_id | The **actual recipient**, resolved from the address sent to: the matching `users.id` if the email belongs to a user (so it merges with their browser-identified profile), else the email itself (external billing contact). **Not** the team owner. |
 | team group | `team.id` (always attached — team reporting is group-aggregated regardless of recipient) |
 | person props | `$set: { email }` — links the recipient (esp. an email-keyed, non-user contact) |
@@ -205,7 +205,7 @@ These are **user-lifecycle** events: they fire from in-app route actions (not th
 | `name` | Team display name |
 | `subscription_status` | Stripe subscription status (`active`, `trialing`, `past_due`, `canceled`, …) |
 | `plan_name` | "Pro" for new-pricing tiers, "Legacy Plan" for the old product |
-| `plan_post_limit` | The post limit of the current plan (null for legacy/unknown) |
+| `plan_post_limit` | Current plan's post allowance (null for legacy/unknown). In shadow mode, use the existing tier amounts. After the policy cutover, resolve `public.social_credit_policy.credits` via Stripe product `limit_code` and optional `limit_version_key` (defaults to `v1`). |
 | `plan_price` | Dollar amount of the current plan |
 | `is_active` | `subscription_status` is `active` or `trialing` |
 | `cancel_at_period_end` | Whether the sub is set to cancel at period end |

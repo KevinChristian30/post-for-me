@@ -5,7 +5,7 @@ import {
   TwitterApiTokens,
 } from "twitter-api-v2";
 import { tasks, wait } from "@trigger.dev/sdk";
-import type { uploadTwitterMedia } from "../../upload-twitter-media";
+import type { uploadTwitterMedia } from "../uploads/upload-twitter-media";
 import * as twitterText from "twitter-text";
 import type { ParseTweetOptions } from "twitter-text";
 import {
@@ -73,10 +73,17 @@ export function getAllowedCaption(
   };
 }
 
+export function classifyXContent(caption: string, premium: boolean) {
+  const { allowedCaption, trimmed } = getAllowedCaption(
+    caption,
+    premium ? 2200 : 280,
+  );
+  const text = allowedCaption || " ";
+  return { text, trimmed, hasLink: twitterText.extractUrls(text).length > 0 };
+}
+
 export class TwitterPostClient extends PostClient {
   #IMAGE_LIMIT = 4;
-  #PREMIUM_CHARACTER_LIMIT = 2200;
-  #CHARACTER_LIMIT = 280;
   #appKey;
   #appSecret;
 
@@ -85,6 +92,13 @@ export class TwitterPostClient extends PostClient {
 
     this.#appKey = appCredentials.app_id;
     this.#appSecret = appCredentials.app_secret;
+  }
+
+  prepareContent(caption: string, account: SocialAccount) {
+    return classifyXContent(
+      caption,
+      !!account.social_provider_metadata?.has_platform_premium,
+    );
   }
 
   async refreshAccessToken(
@@ -125,25 +139,29 @@ export class TwitterPostClient extends PostClient {
     caption,
     media,
     platformConfig,
+    preparedContent,
   }: {
     postId: string;
     account: SocialAccount;
     caption: string;
     media: PostMedia[];
     platformConfig: TwitterConfiguration;
+    preparedContent?: ReturnType<typeof classifyXContent>;
   }) {
     try {
+      const { text, trimmed } =
+        preparedContent ?? this.prepareContent(caption, account);
       const isOAuth2 =
         account.social_provider_metadata?.connection_type === "oauth2";
 
       const twitterClient = isOAuth2
         ? new TwitterApi(account.access_token)
-        : (new TwitterApi({
+        : new TwitterApi({
             appKey: this.#appKey,
             appSecret: this.#appSecret,
             accessToken: account.access_token,
             accessSecret: account.refresh_token,
-          } as TwitterApiTokens));
+          } as TwitterApiTokens);
 
       const mediaIds = await this.#processMedia({
         twitterClient,
@@ -152,18 +170,17 @@ export class TwitterPostClient extends PostClient {
         account,
       });
 
-      const characterLimit = account.social_provider_metadata?.has_platform_premium
-        ? this.#PREMIUM_CHARACTER_LIMIT
-        : this.#CHARACTER_LIMIT;
-
-      const { allowedCaption, trimmed } = getAllowedCaption(
-        caption,
-        characterLimit,
-      );
-
       const postPayload: SendTweetV2Params = {
-        text: allowedCaption || " ",
+        text,
       };
+
+      if (typeof platformConfig?.made_with_ai === "boolean") {
+        postPayload.made_with_ai = platformConfig.made_with_ai;
+      }
+
+      if (typeof platformConfig?.paid_partnership === "boolean") {
+        postPayload.paid_partnership = platformConfig.paid_partnership;
+      }
 
       if (mediaIds?.length > 0) {
         postPayload.media = {
@@ -210,7 +227,7 @@ export class TwitterPostClient extends PostClient {
         postResponse: tweet,
       });
 
-      return {
+      const result = {
         success: true,
         post_id: postId,
         provider_connection_id: account.id,
@@ -222,6 +239,7 @@ export class TwitterPostClient extends PostClient {
           responses: this.responses,
         },
       };
+      return result;
     } catch (error) {
       console.error(
         `Error posting to Twitter for account ${account.id} :`,
@@ -259,6 +277,28 @@ export class TwitterPostClient extends PostClient {
     account: SocialAccount;
   }): Promise<string[]> {
     const mediaIds: string[] = [];
+    // OAuth2 user tokens require the v2 media metadata endpoint.
+    const metadataClient = isOAuth2 ? twitterClient.v2 : twitterClient.v1;
+    const setAltText = async (mediaId: string, altText?: string | null) => {
+      if (!altText) return;
+
+      try {
+        await metadataClient.createMediaMetadata(mediaId, {
+          alt_text: { text: altText },
+        });
+      } catch (error) {
+        // Metadata is best-effort; don't prevent publishing uploaded media.
+        console.warn("Failed to set X media alt text; continuing without it", {
+          mediaId,
+          statusCode:
+            error instanceof Error &&
+            "code" in error &&
+            typeof error.code === "number"
+              ? error.code
+              : undefined,
+        });
+      }
+    };
     if (media.length == 1) {
       const medium = media[0];
       this.requests.push({ uploadRequest: { file: medium } });
@@ -267,11 +307,7 @@ export class TwitterPostClient extends PostClient {
       this.responses.push({ uploadResponse: { mediaId } });
       mediaIds.push(mediaId);
 
-      if (medium.alt_text) {
-        await twitterClient.v1.createMediaMetadata(mediaId, {
-          alt_text: { text: medium.alt_text },
-        });
-      }
+      await setAltText(mediaId, medium.alt_text);
 
       // Add a small delay after successful upload
       await wait.for({ seconds: 1 });
@@ -285,11 +321,7 @@ export class TwitterPostClient extends PostClient {
         this.responses.push({ uploadResponse: { mediaId } });
         mediaIds.push(mediaId);
 
-        if (medium.alt_text) {
-          await twitterClient.v1.createMediaMetadata(mediaId, {
-            alt_text: { text: medium.alt_text },
-          });
-        }
+        await setAltText(mediaId, medium.alt_text);
       }
       // Add a small delay after uploads
       await wait.for({ seconds: 1 });
@@ -318,8 +350,13 @@ export class TwitterPostClient extends PostClient {
     );
     if (!result.ok) {
       const error = result.error;
-      const message = error && typeof error === "object" && "message" in error
-        && typeof error.message === "string" ? error.message : undefined;
+      const message =
+        error &&
+        typeof error === "object" &&
+        "message" in error &&
+        typeof error.message === "string"
+          ? error.message
+          : undefined;
       throw new Error(message || "Failed to upload Twitter media", {
         cause: error,
       });
